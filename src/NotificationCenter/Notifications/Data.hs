@@ -26,7 +26,15 @@ import Data.Yaml as Y ((.=))
 import GI.GdkPixbuf (Pixbuf(..), pixbufNewFromData, Colorspace(..))
 
 data Urgency = Normal | Low | High deriving Eq
-data CloseType = Timeout | User | CloseByCall | Other deriving Eq
+-- | What closed a notification or its popup.
+data CloseType
+  = Timeout -- ^ The popup timed out.
+  | User -- ^ The user closed the popup, or invoked an action.
+  | CloseByCall -- ^ The application called @CloseNotification@.
+  | Deleted
+    -- ^ The user deleted the notification from the notification center.
+  | Other -- ^ Any other reason.
+  deriving Eq
 
 instance Eq Notification where
   a == b = notiId a == notiId b

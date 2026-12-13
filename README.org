@@ -484,8 +484,14 @@ from the =deadd.css= file by using the command described in the section
       ### notifications but send new ones. This can lead to redundant
       ### notifications in the notification center, as the close-message
       ### is send regardless of the notification being persisted.
-      ### An application that closes its own notification always gets
-      ### the noti-closed message, whatever this setting says.
+      ### This setting covers popups that close while the notification
+      ### stays in the notification center. When a notification leaves
+      ### deadd, the application always gets the noti-closed message:
+      ### when it closes its own notification, when the user invokes
+      ### one of its actions, and when the user deletes it from the
+      ### notification center. A transient notification, which the
+      ### notification center does not keep, gets the message when its
+      ### popup closes.
       send-noti-closed: false
 
     app-icon:
@@ -768,8 +774,8 @@ You can set the following parameters:
 - =send-noti-closed= (value has to be =true= or =false=, overrides the
   =notification.dbus.send-noti-closed= setting for this notification:
   if true, a DBUS =NotificationClosed= message is sent when the user
-  closes this notification or it times out. When the application
-  closes its own notification, the message is always sent)
+  closes the popup of this notification or it times out. When the
+  notification leaves deadd, the message is always sent)
 - =class-name= (adds a CSS-class name to the container of the
   notification for styling)
 - =remove-actions= (value can be anything, if used, no action buttons

@@ -105,18 +105,19 @@ getCapabilities config = return ( [ "body"
 
 -- | Sends @NotificationClosed@ for notification @id@, closed for @ctype@.
 --
--- When the application called @CloseNotification@ ('CloseByCall'), it always
--- gets the signal.  For the other close types, @doSend@ decides.  When only the
--- popup closed, and the notification stays in the notification center,
--- @doSend@ is the @send-noti-closed@ setting.  A caller that closes the
--- notification for good passes 'True'.
+-- A notification that leaves deadd always gets the signal: the application
+-- called @CloseNotification@ ('CloseByCall'), or the user deleted the
+-- notification from the notification center ('Deleted').  For the other close
+-- types, @doSend@ decides.  When only the popup closed, and the notification
+-- stays in the notification center, @doSend@ is the @send-noti-closed@
+-- setting.  A caller that closes the notification for good passes 'True'.
 --
 -- @sent@ records whether the notification got its signal already: a
 -- notification gets at most one.
 emitNotificationClosed :: IORef Bool -> Bool -> (Signal -> IO ()) -> Int
                        -> CloseType -> IO ()
 emitNotificationClosed sent doSend onClose id ctype =
-  when (doSend || ctype == CloseByCall) $ do
+  when (doSend || ctype == CloseByCall || ctype == Deleted) $ do
     alreadySent <- atomicModifyIORef' sent $ \s -> (True, s)
     unless alreadySent $ onClose closedSignal
   where
@@ -128,6 +129,7 @@ emitNotificationClosed sent doSend onClose id ctype =
                                      Timeout -> 1
                                      User -> 2
                                      CloseByCall -> 3
+                                     Deleted -> 2
                                      _ -> 4 :: Word32)] }
 
 emitAction :: (Signal -> IO ()) -> Int -> [(String, String)] -> String -> Maybe String -> IO ()
@@ -352,6 +354,12 @@ notify config tState emit
       newNotiWoIdModified <- modifyNoti config newNotiWithoutId
 
       let newNoti = newNotiWoIdModified
+          -- Whether a closing popup sends NotificationClosed.  The
+          -- notification center keeps no entry for a transient notification,
+          -- unless ignore-transient is on, so closing its popup closes it for
+          -- good.
+          sendClosed = notiSendClosedMsg newNoti
+            || (notiTransient newNoti && not (configIgnoreTransient config))
 
       let notisToBeReplaced = filter (\n -> _dNotiId n ==
                                        fromIntegral (notiRepId newNoti))
@@ -365,7 +373,7 @@ notify config tState emit
               updatedNotiList (notiStList state)
               (newNoti
                { notiId = notiStNextId state
-               , notiOnClosed = emitNotificationClosed closedSent (notiSendClosedMsg newNoti)
+               , notiOnClosed = emitNotificationClosed closedSent sendClosed
                  emit (notiStNextId state)
                , notiOnAction = invokeAction tState closedSent emit newNoti
                                 (notiStNextId state) })
@@ -373,7 +381,7 @@ notify config tState emit
           })
       let newNotiWithId = newNoti
             { notiId = newId
-            , notiOnClosed = emitNotificationClosed closedSent (notiSendClosedMsg newNoti)
+            , notiOnClosed = emitNotificationClosed closedSent sendClosed
                              emit newId
             , notiOnAction = invokeAction tState closedSent emit newNoti newId }
       if length notisToBeReplaced == 0 then

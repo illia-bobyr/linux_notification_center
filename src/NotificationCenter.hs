@@ -9,7 +9,7 @@ import NotificationCenter.NotificationInCenter
   (DisplayingNotificationInCenter(..), showNotification, updateNoti)
 import NotificationCenter.Notifications
   (NotifyState(..), startNotificationDaemon, hideAllNotis)
-import NotificationCenter.Notifications.Data (Notification(..))
+import NotificationCenter.Notifications.Data (Notification(..), CloseType(..))
 import NotificationCenter.Glade (glade)
 import NotificationCenter.Button
   (Button(..), createButton, setButtonState)
@@ -42,7 +42,7 @@ import Control.Applicative
 import Control.Exception (finally)
 import Control.Concurrent (forkIO, threadDelay, ThreadId(..))
 import Control.Concurrent.STM
-  ( readTVarIO, modifyTVar', TVar(..), atomically, newTVarIO )
+  ( readTVarIO, modifyTVar', stateTVar, TVar(..), atomically, newTVarIO )
 import Control.Monad
 
 import System.Process (spawnCommand, interruptProcessGroupOf, waitForProcess)
@@ -373,6 +373,11 @@ updateNotis config tState = do
   return ()
 
 
+-- | Removes the entry @dNoti@ from the notification center, and its
+-- notification from deadd's list.  The user deletes notifications this way,
+-- and 'updateNotis' removes the entries of the notifications that left the
+-- list.  A notification still in the list leaves deadd here and gets
+-- @NotificationClosed@.
 removeNoti :: TVar State -> DisplayingNotificationInCenter -> IO ()
 removeNoti tState dNoti = do
   state <- readTVarIO tState
@@ -380,10 +385,11 @@ removeNoti tState dNoti = do
     state { stDisplayingNotiList =
             filter ((/=) dNoti) $ stDisplayingNotiList state}
   setDeleteAllState tState
-  atomically $ modifyTVar' (stNotiState state) $ \state ->
-    state { notiStList = filter
-                         (\n -> notiId n /= _dNotiId dNoti) $
-                         notiStList state }
+  removed <- atomically $ stateTVar (stNotiState state) $ \state ->
+    let (gone, kept) = partition (\n -> notiId n == _dNotiId dNoti)
+                       $ notiStList state
+    in (gone, state { notiStList = kept })
+  mapM_ (\n -> notiOnClosed n Deleted) removed
   addSource $ _dNotiDestroy dNoti
   return ()
 
