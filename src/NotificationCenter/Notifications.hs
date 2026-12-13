@@ -20,7 +20,8 @@ import TransparentWindow
 import Config (Config(..), ModificationRule(..))
 import NotificationCenter.Notifications.Data
 
-import Control.Monad (when)
+import Control.Monad (unless, void, when)
+import Data.IORef (IORef, atomicModifyIORef', newIORef)
 import Control.Applicative ((<|>))
 import Control.Concurrent (forkIO)
 import Control.Concurrent.STM
@@ -46,7 +47,7 @@ import Data.List
 import qualified Data.Map as Map
 import Data.Time
 import Data.Time.LocalTime
-import Data.Maybe (fromMaybe, isJust)
+import Data.Maybe (fromMaybe, isJust, isNothing)
 
 import qualified Data.Yaml as Yaml
 import qualified Data.Aeson as Aeson
@@ -105,21 +106,29 @@ getCapabilities config = return ( [ "body"
 -- | Sends @NotificationClosed@ for notification @id@, closed for @ctype@.
 --
 -- When the application called @CloseNotification@ ('CloseByCall'), it always
--- gets the signal.  For the other close types, @doSend@ decides: it is the
--- @send-noti-closed@ setting.
-emitNotificationClosed :: Bool -> (Signal -> IO ()) -> Int -> CloseType -> IO ()
-emitNotificationClosed doSend onClose id ctype =
-  if doSend || ctype == CloseByCall then
-    onClose $ (signal "/org/freedesktop/Notifications"
-               "org.freedesktop.Notifications"
-               "NotificationClosed")
-    { signalBody = [ toVariant (fromIntegral id :: Word32)
-                   , toVariant (case ctype of
-                                   Timeout -> 1
-                                   User -> 2
-                                   CloseByCall -> 3
-                                   _ -> 4 :: Word32)] }
-  else return ()
+-- gets the signal.  For the other close types, @doSend@ decides.  When only the
+-- popup closed, and the notification stays in the notification center,
+-- @doSend@ is the @send-noti-closed@ setting.  A caller that closes the
+-- notification for good passes 'True'.
+--
+-- @sent@ records whether the notification got its signal already: a
+-- notification gets at most one.
+emitNotificationClosed :: IORef Bool -> Bool -> (Signal -> IO ()) -> Int
+                       -> CloseType -> IO ()
+emitNotificationClosed sent doSend onClose id ctype =
+  when (doSend || ctype == CloseByCall) $ do
+    alreadySent <- atomicModifyIORef' sent $ \s -> (True, s)
+    unless alreadySent $ onClose closedSignal
+  where
+    closedSignal = (signal "/org/freedesktop/Notifications"
+                    "org.freedesktop.Notifications"
+                    "NotificationClosed")
+      { signalBody = [ toVariant (fromIntegral id :: Word32)
+                     , toVariant (case ctype of
+                                     Timeout -> 1
+                                     User -> 2
+                                     CloseByCall -> 3
+                                     _ -> 4 :: Word32)] }
 
 emitAction :: (Signal -> IO ()) -> Int -> [(String, String)] -> String -> Maybe String -> IO ()
 emitAction onAction id actionCommands key mParam = do
@@ -140,6 +149,44 @@ emitAction onAction id actionCommands key mParam = do
                         [toVariant $ fromMaybe "" mParam]
         }
 
+-- | Invokes action @key@ of notification @noti@: 'emitAction' runs the
+-- command that @action-commands@ gives for the action, or sends
+-- @ActionInvoked@.
+--
+-- Then, as the notification spec asks, the notification closes for good,
+-- unless it has the @resident@ hint.  deadd removes its popup and its entry in
+-- the notification center, and sends @NotificationClosed@.  An application
+-- such as @notify-send --action@ waits for that signal.
+--
+-- The notification stays open after a command from @action-commands@, after a
+-- slider change (@changeValue@), and after an action that the notification
+-- does not offer.  deadd invokes @default@ on some clicks whether the
+-- notification offers it or not.
+--
+-- @sent@ is the notification's flag for 'emitNotificationClosed'.
+invokeAction :: TVar NotifyState -> IORef Bool -> (Signal -> IO ())
+             -> Notification -> Int -> [(String, String)] -> String
+             -> Maybe String -> IO ()
+invokeAction tState sent emit noti id actionCommands key mParam = do
+  emitAction emit id actionCommands key mParam
+  when closes $ void $ addSource $ do
+    state <- readTVarIO tState
+    -- Another click may have closed the notification already.
+    when (any ((== id) . notiId) $ notiStList state) $ do
+      emitNotificationClosed sent True emit id User
+      atomically $ modifyTVar' tState $ \state' ->
+        state' { notiStList = filter ((/= id) . notiId) $ notiStList state' }
+      removeNotiFromDistList tState id
+      notiStOnUpdate state
+  where
+    closes = not (parseResident $ notiHints noti)
+      && key `elem` actionKeys (notiActions noti)
+      && isNothing (lookup key actionCommands)
+      && key /= "changeValue"
+    -- 'notiActions' alternates action keys and labels.
+    actionKeys (k:_:rest) = unpack k : actionKeys rest
+    actionKeys _ = []
+
 
 parseActionIcons hints =
   fromMaybe False $ (fromVariant =<< Map.lookup "action-icons" hints :: Maybe Bool)
@@ -159,6 +206,10 @@ parseTransient hints =
   in case transient of
     Nothing -> False
     (Just b) -> True
+
+parseResident :: Map.Map Text Variant -> Bool
+parseResident hints =
+  fromMaybe False $ (fromVariant =<< Map.lookup "resident" hints :: Maybe Bool)
 
 getDesktopFile :: String -> IO (Maybe String)
 getDesktopFile name = do
@@ -305,6 +356,7 @@ notify config tState emit
       let notisToBeReplaced = filter (\n -> _dNotiId n ==
                                        fromIntegral (notiRepId newNoti))
                               $ notiDisplayingList state
+      closedSent <- newIORef False
       newId <- atomically $ stateTVar tState
                $ \state -> (
         notiStNextId state, state
@@ -313,17 +365,17 @@ notify config tState emit
               updatedNotiList (notiStList state)
               (newNoti
                { notiId = notiStNextId state
-               , notiOnClosed = emitNotificationClosed (notiSendClosedMsg newNoti)
+               , notiOnClosed = emitNotificationClosed closedSent (notiSendClosedMsg newNoti)
                  emit (notiStNextId state)
-               , notiOnAction = emitAction
-                                emit (notiStNextId state) })
+               , notiOnAction = invokeAction tState closedSent emit newNoti
+                                (notiStNextId state) })
               (fromIntegral (notiRepId newNoti))
           })
       let newNotiWithId = newNoti
             { notiId = newId
-            , notiOnClosed = emitNotificationClosed (notiSendClosedMsg newNoti)
+            , notiOnClosed = emitNotificationClosed closedSent (notiSendClosedMsg newNoti)
                              emit newId
-            , notiOnAction = emitAction emit newId }
+            , notiOnAction = invokeAction tState closedSent emit newNoti newId }
       if length notisToBeReplaced == 0 then
         insertNewNoti newNotiWithId tState
         else
