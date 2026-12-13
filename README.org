@@ -473,27 +473,6 @@ from the =deadd.css= file by using the command described in the section
     ### tend to send these in notifications.
     parse-html-entities: true
 
-    dbus:
-
-      ### If noti-closed messages are enabled, the sending application
-      ### will know that the user closed a notification or that it
-      ### timed out. This can be an issue for certain applications, that
-      ### overwrite notifications on status updates (e.g. Spotify on each
-      ### song). When one of these applications thinks, the notification
-      ### has been closed/timed out, they will not overwrite existing
-      ### notifications but send new ones. This can lead to redundant
-      ### notifications in the notification center, as the close-message
-      ### is send regardless of the notification being persisted.
-      ### This setting covers popups that close while the notification
-      ### stays in the notification center. When a notification leaves
-      ### deadd, the application always gets the noti-closed message:
-      ### when it closes its own notification, when the user invokes
-      ### one of its actions, and when the user deletes it from the
-      ### notification center. A transient notification, which the
-      ### notification center does not keep, gets the message when its
-      ### popup closes.
-      send-noti-closed: false
-
     app-icon:
 
       ### If set to true: If no icon is passed by the app_icon parameter
@@ -552,7 +531,6 @@ from the =deadd.css= file by using the command described in the section
         # image: "file:///abc.png"
         # image-size: 10
         # transient: true
-        # send-noti-closed: false
         ### Remove action buttons from notifications
         # remove-actions: true
         ### Set the action-icons hint to true, action labels will then
@@ -595,7 +573,6 @@ from the =deadd.css= file by using the command described in the section
       modify:
         image-size: 80
         timeout: 1
-        send-noti-closed: true
         class-name: "Spotify"
         action-icons: true
         actions:
@@ -771,11 +748,6 @@ You can set the following parameters:
   empty, a path to an image or a gtk-icon-name)
 - =image-size=
 - =transient= (value has to be =true= or =false=)
-- =send-noti-closed= (value has to be =true= or =false=, overrides the
-  =notification.dbus.send-noti-closed= setting for this notification:
-  if true, a DBUS =NotificationClosed= message is sent when the user
-  closes the popup of this notification or it times out. When the
-  notification leaves deadd, the message is always sent)
 - =class-name= (adds a CSS-class name to the container of the
   notification for styling)
 - =remove-actions= (value can be anything, if used, no action buttons

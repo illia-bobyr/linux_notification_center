@@ -56,9 +56,6 @@ data Notification = Notification
   , notiTimeout :: Int32 -- ^ Expires timeout (milliseconds)
   , notiTime :: Text.Text
   , notiTransient :: Bool
-  , notiSendClosedMsg :: Bool
-    -- ^ The @send-noti-closed@ setting for this notification: whether a
-    -- closing popup sends @NotificationClosed@
   , notiOnClosed :: CloseType -> IO ()
   , notiTop :: Maybe Int
   , notiRight :: Maybe Int
@@ -89,7 +86,6 @@ instance Y.ToJSON Notification where
     , "timeout" .= notiTimeout n
     , "time" .= notiTime n
     , "transient" .= notiTransient n
-    , "sendClosedMsg" .= notiSendClosedMsg n
     , "top" .= notiTop n
     , "right" .= notiRight n
     , "percentage" .= notiPercentage n ]
@@ -111,7 +107,6 @@ instance Show Notification where
     , "  notiTimeout = " ++ (show $ notiTimeout n) ++ ", \n"
     , "  notiTime = " ++ (Text.unpack $ notiTime n) ++ ", \n"
     , "  notiTransient = " ++ (show $ notiTransient n) ++ ", \n"
-    , "  notiSendClosedMsg = " ++ (show $ notiSendClosedMsg n) ++ "\n"
     , "  notiTop = " ++ (show $ notiTop n) ++ "\n"
     , "  notiRight = " ++ (show $ notiRight n) ++ "\n"
     , "  notiPercentage = " ++ (show $ notiPercentage n) ++ "\n"

@@ -23,7 +23,7 @@ import Data.Aeson.Key as AesonKey
 import System.Process (readCreateProcess, shell)
 
 import NotificationCenter.Notifications.Data
-  (notiSendClosedMsg, notiTransient, notiIcon, notiTime, notiAppName
+  (notiTransient, notiIcon, notiTime, notiAppName
   , notiBody, notiSummary, Notification(..), parseImageString)
 
 
@@ -40,7 +40,6 @@ data ModificationRule = Modify
   , modifyImage :: Maybe String
   , modifyImageSize :: Maybe Int
   , modifyTransient :: Maybe Bool
-  , modifyNoClosedMsg :: Maybe Bool
   , modifyRemoveActions :: Maybe Bool
   , modifyActionIcons :: Maybe Bool
   , modifyActionCommands :: Maybe (Map.Map String String)
@@ -79,8 +78,6 @@ instance FromJSON ModificationRule where
         <*> o .: "modify" .:. "image-size"
       -- modifyTransient
         <*> o .: "modify" .:. "transient"
-      -- modifyNoClosedMsg
-        <*> o .: "modify" .:. "send-noti-closed"
       -- modifyRemoveActions
         <*> o .: "modify" .:. "remove-actions"
       -- modifyActionIcons
@@ -113,7 +110,6 @@ data Config = Config
   , configActionIcons :: Bool
   , configNotiMarkup :: Bool
   , configNotiParseHtmlEntities :: Bool
-  , configSendNotiClosedDbusMessage :: Bool
   , configGuessIconFromAppname :: Bool
   , configNotiCenterHideOnMouseLeave :: Bool
 
@@ -210,8 +206,6 @@ instance FromJSON Config where
     <*> secondLevel o "notification" "use-markup" True
   -- configNotiParseHtmlEntities
     <*> secondLevel o "notification" "parse-html-entities" True
-  -- configSendNotiClosedDbusMessage
-    <*> thirdLevel o "notification" "dbus" "send-noti-closed" False
   -- configGuessIconFromAppname
     <*> inheritingThirdLevel o "notification" "app-icon" "guess-icon-from-name"
     True

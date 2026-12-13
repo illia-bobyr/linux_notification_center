@@ -105,19 +105,19 @@ getCapabilities config = return ( [ "body"
 
 -- | Sends @NotificationClosed@ for notification @id@, closed for @ctype@.
 --
--- A notification that leaves deadd always gets the signal: the application
--- called @CloseNotification@ ('CloseByCall'), or the user deleted the
--- notification from the notification center ('Deleted').  For the other close
--- types, @doSend@ decides.  When only the popup closed, and the notification
--- stays in the notification center, @doSend@ is the @send-noti-closed@
--- setting.  A caller that closes the notification for good passes 'True'.
+-- deadd keeps a notification in the notification center after its popup
+-- closes, as its @persistence@ capability promises.  The notification ends
+-- when it leaves deadd: the application called @CloseNotification@
+-- ('CloseByCall'), or the user deleted the notification from the notification
+-- center ('Deleted').  For a popup close ('Timeout', 'User'), @final@ says
+-- whether the notification ends with its popup.
 --
 -- @sent@ records whether the notification got its signal already: a
 -- notification gets at most one.
 emitNotificationClosed :: IORef Bool -> Bool -> (Signal -> IO ()) -> Int
                        -> CloseType -> IO ()
-emitNotificationClosed sent doSend onClose id ctype =
-  when (doSend || ctype == CloseByCall || ctype == Deleted) $ do
+emitNotificationClosed sent final onClose id ctype =
+  when (final || ctype == CloseByCall || ctype == Deleted) $ do
     alreadySent <- atomicModifyIORef' sent $ \s -> (True, s)
     unless alreadySent $ onClose closedSignal
   where
@@ -330,7 +330,6 @@ notify config tState emit
         , notiTimeout = timeout
         , notiTime = time
         , notiTransient = parseTransient hints
-        , notiSendClosedMsg = (configSendNotiClosedDbusMessage config)
         , notiTop = Nothing
         , notiRight = Nothing
         , notiPercentage = fromIntegral
@@ -354,12 +353,11 @@ notify config tState emit
       newNotiWoIdModified <- modifyNoti config newNotiWithoutId
 
       let newNoti = newNotiWoIdModified
-          -- Whether a closing popup sends NotificationClosed.  The
+          -- Whether the notification ends when its popup closes.  The
           -- notification center keeps no entry for a transient notification,
-          -- unless ignore-transient is on, so closing its popup closes it for
-          -- good.
-          sendClosed = notiSendClosedMsg newNoti
-            || (notiTransient newNoti && not (configIgnoreTransient config))
+          -- unless ignore-transient is on.
+          popupIsFinal =
+            notiTransient newNoti && not (configIgnoreTransient config)
 
       let notisToBeReplaced = filter (\n -> _dNotiId n ==
                                        fromIntegral (notiRepId newNoti))
@@ -373,7 +371,7 @@ notify config tState emit
               updatedNotiList (notiStList state)
               (newNoti
                { notiId = notiStNextId state
-               , notiOnClosed = emitNotificationClosed closedSent sendClosed
+               , notiOnClosed = emitNotificationClosed closedSent popupIsFinal
                  emit (notiStNextId state)
                , notiOnAction = invokeAction tState closedSent emit newNoti
                                 (notiStNextId state) })
@@ -381,7 +379,7 @@ notify config tState emit
           })
       let newNotiWithId = newNoti
             { notiId = newId
-            , notiOnClosed = emitNotificationClosed closedSent sendClosed
+            , notiOnClosed = emitNotificationClosed closedSent popupIsFinal
                              emit newId
             , notiOnAction = invokeAction tState closedSent emit newNoti newId }
       if length notisToBeReplaced == 0 then
@@ -452,8 +450,6 @@ modifyNoti config noti =
                   $ modifyImageSize modify
                 , notiTransient = fromMaybe (notiTransient noti)
                   $ modifyTransient modify
-                , notiSendClosedMsg = fromMaybe (notiSendClosedMsg noti)
-                  $ modifyNoClosedMsg modify
                 , notiActions = (pack <$> (fromMaybe [] $  modifyActions modify))
                                 ++ (maybe (notiActions noti)
                                     (\_ -> []) $ modifyRemoveActions modify)
