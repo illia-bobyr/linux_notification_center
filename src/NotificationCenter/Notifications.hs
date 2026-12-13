@@ -102,9 +102,14 @@ getCapabilities config = return ( [ "body"
                                     [ "body-markup"
                                     , "body-hyperlinks"] else [])
 
+-- | Sends @NotificationClosed@ for notification @id@, closed for @ctype@.
+--
+-- When the application called @CloseNotification@ ('CloseByCall'), it always
+-- gets the signal.  For the other close types, @doSend@ decides: it is the
+-- @send-noti-closed@ setting.
 emitNotificationClosed :: Bool -> (Signal -> IO ()) -> Int -> CloseType -> IO ()
 emitNotificationClosed doSend onClose id ctype =
-  if doSend then
+  if doSend || ctype == CloseByCall then
     onClose $ (signal "/org/freedesktop/Notifications"
                "org.freedesktop.Notifications"
                "NotificationClosed")

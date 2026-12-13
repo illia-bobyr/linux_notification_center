@@ -48,7 +48,9 @@ data Notification = Notification
   , notiTimeout :: Int32 -- ^ Expires timeout (milliseconds)
   , notiTime :: Text.Text
   , notiTransient :: Bool
-  , notiSendClosedMsg :: Bool -- ^ If notiOnClosed should be ignored
+  , notiSendClosedMsg :: Bool
+    -- ^ The @send-noti-closed@ setting for this notification: whether a
+    -- closing popup sends @NotificationClosed@
   , notiOnClosed :: CloseType -> IO ()
   , notiTop :: Maybe Int
   , notiRight :: Maybe Int

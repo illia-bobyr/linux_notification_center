@@ -476,14 +476,16 @@ from the =deadd.css= file by using the command described in the section
     dbus:
 
       ### If noti-closed messages are enabled, the sending application
-      ### will know that a notification was closed/timed out. This can
-      ### be an issue for certain applications, that overwrite
-      ### notifications on status updates (e.g. Spotify on each
+      ### will know that the user closed a notification or that it
+      ### timed out. This can be an issue for certain applications, that
+      ### overwrite notifications on status updates (e.g. Spotify on each
       ### song). When one of these applications thinks, the notification
       ### has been closed/timed out, they will not overwrite existing
       ### notifications but send new ones. This can lead to redundant
       ### notifications in the notification center, as the close-message
       ### is send regardless of the notification being persisted.
+      ### An application that closes its own notification always gets
+      ### the noti-closed message, whatever this setting says.
       send-noti-closed: false
 
     app-icon:
@@ -763,10 +765,11 @@ You can set the following parameters:
   empty, a path to an image or a gtk-icon-name)
 - =image-size=
 - =transient= (value has to be =true= or =false=)
-- =send-noti-closed= (value has to be =true= or =false=, if set to true it
-  will prevent that a DBUS =NotificationClosed= message will be send
-  for this notification. Only applies if the configuration parameter
-  =configSendNotiClosedDbusMessage= is set to =true=)
+- =send-noti-closed= (value has to be =true= or =false=, overrides the
+  =notification.dbus.send-noti-closed= setting for this notification:
+  if true, a DBUS =NotificationClosed= message is sent when the user
+  closes this notification or it times out. When the application
+  closes its own notification, the message is always sent)
 - =class-name= (adds a CSS-class name to the container of the
   notification for styling)
 - =remove-actions= (value can be anything, if used, no action buttons
